@@ -60,6 +60,10 @@ def main() -> None:
 
     fixed_dt = 0.1
     accumulator = 0.0
+    # Guards against a spiral of death: if a frame takes too long to
+    # process (e.g. the sim can't keep up at high speed), drop the
+    # backlog instead of trying to catch up all at once next frame.
+    max_steps_per_frame = 240
 
     running = True
 
@@ -73,9 +77,14 @@ def main() -> None:
             else:
                 controller.handle_event(event, world, ui_state, view)
 
-        while accumulator >= fixed_dt:
-            step(world, ps, ts, frame_dt)
+        steps_this_frame = 0
+        while accumulator >= fixed_dt and steps_this_frame < max_steps_per_frame:
+            step(world, ps, ts, fixed_dt)
             accumulator -= fixed_dt
+            steps_this_frame += 1
+
+        if steps_this_frame == max_steps_per_frame:
+            accumulator = 0.0
 
         view.draw(screen, world, ui_state)
 
