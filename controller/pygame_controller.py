@@ -14,6 +14,8 @@ class PygameController:
         self.make_supply_link = False
         self.link_source_id = None
         self.link_dest_id = None
+        self.make_road = False
+        self.road_start = None
         self.delete_item = False
 
     def handle_event(self, event: pygame.event.Event, world, ui_state, view) -> None:
@@ -38,6 +40,8 @@ class PygameController:
         building_types = world.config.building_types.values()
         if event.key == pygame.K_s:
             self.make_supply_link = True
+        elif event.key == pygame.K_p:
+            self.make_road = True
         elif event.key == pygame.K_LEFTBRACKET:
             ui_state.previous_info_tab()
             if ui_state.info_tab_options[ui_state.info_tab_idx] != UITab.CONTRACTS:
@@ -115,9 +119,25 @@ class PygameController:
             return
 
         if self.delete_item:
-            del_id = world.grid.get_tile(tile_x, tile_y).building_id
-            world.delete_building(del_id)
+            tile = world.grid.get_tile(tile_x, tile_y)
+            if tile.building_id is not None:
+                world.delete_building(tile.building_id)
+            elif tile.road_id is not None:
+                world.delete_road(tile.road_id)
             self.delete_item = False
+
+        elif self.make_road:
+            if self.road_start is None:
+                self.road_start = (tile_x, tile_y)
+            else:
+                x1, y1 = self.road_start
+                try:
+                    world.add_road(x1, y1, tile_x, tile_y)
+                except ValueError as error:
+                    logger.warning('Could not build road: %s', error)
+
+                self.make_road = False
+                self.road_start = None
 
         elif self.make_supply_link:
             if self.link_source_id is None:

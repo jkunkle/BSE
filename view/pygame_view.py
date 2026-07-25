@@ -29,6 +29,7 @@ class PygameView:
         screen.fill((25, 25, 25))
 
         self._draw_grid(screen, world)
+        self._draw_roads(screen, world)
         self._draw_buildings(screen, world)
         self._draw_transport_jobs(screen, world)
         self._draw_info_panel(screen, world, ui_state)
@@ -46,6 +47,18 @@ class PygameView:
 
                 pygame.draw.rect(screen, (45, 55, 45), rect)
                 pygame.draw.rect(screen, (70, 80, 70), rect, 1)
+
+    def _draw_roads(self, screen, world) -> None:
+        for road in world.roads.values():
+            for tile_x, tile_y in road.tiles:
+                rect = pygame.Rect(
+                    tile_x * self.tile_size,
+                    tile_y * self.tile_size,
+                    self.tile_size,
+                    self.tile_size,
+                )
+
+                pygame.draw.rect(screen, (120, 120, 120), rect)
 
     def _draw_buildings(self, screen, world) -> None:
         for building in world.buildings.values():

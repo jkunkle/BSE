@@ -8,6 +8,7 @@ from model.supply_link import SupplyLink
 from model.worker import Worker, WorkerState, NeedType
 from model.contract import Contract
 from model.bill import BillItem
+from model.road import Road
 
 
 class World():
@@ -27,12 +28,14 @@ class World():
         self.workers : dict[int, Worker] = {}
         self.contracts : dict[int, Contract] = {}
         self.bill : list[BillItem] = []
+        self.roads : dict[int, Road] = {}
 
         self._next_building_id: int = 0
         self._next_supply_link_id: int = 0
         self._next_transport_job_id: int = 0
         self._next_worker_id: int = 0
         self._next_contract_id: int = 0
+        self._next_road_id: int = 0
 
         self.changed_buildings = set()
         self.changed_transport_jobs = set()
@@ -231,10 +234,16 @@ class World():
         return self._next_worker_id - 1
 
     def get_next_contract_id(self) -> int:
-    
+
         self._next_contract_id += 1
-    
+
         return self._next_contract_id - 1
+
+    def get_next_road_id(self) -> int:
+
+        self._next_road_id += 1
+
+        return self._next_road_id - 1
 
     def add_building(self, building_type_key: str, x: int, y: int):
 
@@ -383,7 +392,59 @@ class World():
 
         del self.buildings[building_id]
 
+    def add_road(self, x1: int, y1: int, x2: int, y2: int) -> int:
+        self.grid.require_inside(x1, y1)
+        self.grid.require_inside(x2, y2)
 
+        path = self._compute_road_path(x1, y1, x2, y2)
+
+        new_tiles = []
+        for tx, ty in path:
+            tile = self.grid.get_tile(tx, ty)
+            if tile.building_id is not None:
+                raise ValueError(f"Cannot build a road through a building at ({tx}, {ty})")
+            if tile.road_id is None:
+                new_tiles.append((tx, ty))
+            # Tiles that are already road are left alone -- this lets a new
+            # segment connect to (or branch off) an existing road network
+            # without taking over its tiles.
+
+        if not new_tiles:
+            raise ValueError("Road already exists along this path")
+
+        road_id = self.get_next_road_id()
+        self.roads[road_id] = Road(id=road_id, tiles=new_tiles)
+
+        for tx, ty in new_tiles:
+            self.grid.get_tile(tx, ty).road_id = road_id
+
+        self.changed_grid = True
+
+        return road_id
+
+    def delete_road(self, road_id: int) -> None:
+        road = self.roads[road_id]
+
+        for tx, ty in road.tiles:
+            self.grid.get_tile(tx, ty).road_id = None
+
+        del self.roads[road_id]
+
+        self.changed_grid = True
+
+    def _compute_road_path(self, x1: int, y1: int, x2: int, y2: int) -> list[tuple[int, int]]:
+        # Simple L-shaped path: horizontal leg first, then vertical.
+        tiles = [(x1, y1)]
+
+        x, y = x1, y1
+        while x != x2:
+            x += 1 if x2 > x else -1
+            tiles.append((x, y))
+        while y != y2:
+            y += 1 if y2 > y else -1
+            tiles.append((x, y))
+
+        return tiles
 
     def delete_supply_link(self, link_id):
 
