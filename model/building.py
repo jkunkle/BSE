@@ -34,6 +34,8 @@ class Building:
     y: int
     x_size : int 
     y_size : int
+
+
     doors : List[Door] 
     inventory: Inventory
     worker_ids: List[int]
@@ -43,5 +45,8 @@ class Building:
 
     production_start_time : float | None = None
     production_end_time : float | None = None
+
+    rotation : int = 0 #0 = 0, 1 = 90, 2 = 180, 3 = 270, 
+    editing : bool = False
 
 

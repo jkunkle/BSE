@@ -1,5 +1,6 @@
 # model/grid.py
 
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Iterator
@@ -48,6 +49,10 @@ class Grid:
         self.require_inside(x, y)
         return self.tiles[y][x]
 
+    def get_building_at_tile(self, x: int, y:int) -> int:
+        return self.tiles[y][x].building_id
+        
+
     def set_tile(self, x: int, y: int, tile: Tile) -> None:
         self.require_inside(x, y)
         self.tiles[y][x] = tile
@@ -94,7 +99,43 @@ class Grid:
     
     def mark_occupied_building(self, x: int, y: int, x_size: int, y_size: int, building_id: int):
         for _, _, tile in self.iter_area(x, y, x_size, y_size):
-            print (building_id)
             tile.building_id = building_id
-            
+
+    def road_neighbors(self, x: int, y: int) -> Iterator[tuple[int, int]]:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if self.is_inside(nx, ny) and self.tiles[ny][nx].road_id is not None:
+                yield nx, ny
+
+    def find_road_path_length(
+        self,
+        start_tiles: list[tuple[int, int]],
+        goal_tiles: list[tuple[int, int]],
+    ) -> int | None:
+        """Shortest number of road-tile hops connecting any start tile to any
+        goal tile, moving only across connected road tiles. start/goal tiles
+        must themselves be road tiles. Returns None if unreachable."""
+        goal_set = set(goal_tiles)
+
+        frontier = deque()
+        visited = []
+        for tx, ty in start_tiles:
+            if self.is_inside(tx, ty) and self.tiles[ty][tx].road_id is not None:
+                if (tx, ty) not in visited:
+                    visited.append((tx, ty))
+                    frontier.append(((tx, ty), 0))
+
+        while frontier:
+            (x, y), dist = frontier.popleft()
+            if (x, y) in goal_set:
+                print (visited)
+                return dist
+
+            for nx, ny in self.road_neighbors(x, y):
+                if (nx, ny) not in visited:
+                    visited.append((nx, ny))
+                    frontier.append(((nx, ny), dist + 1))
+
+        return None
+
 

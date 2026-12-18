@@ -271,20 +271,9 @@ class World():
         building_id = self.get_next_building_id()
 
         doors = []
-        if 'production' in building_type.capabilities:
-            doors.append(Door(0, 0, 'out'))
 
-        if 'transformation' in building_type.capabilities:
-            doors.append(Door(0, 0, 'out'))
-            doors.append(Door(building_type.x_size, building_type.y_size, 'in'))
-
-        if 'storage' in building_type.capabilities:
-            #FIXME -- ignornig number of doors
-
-            doors.append(Door(0, 1, 'both'))
-            doors.append(Door(1, 0, 'both'))
-            doors.append(Door(1, 2, 'both'))
-            doors.append(Door(2, 1, 'both'))
+        for d in building_type.doors:
+            doors.append(Door(d[0],d[1],'both'))
 
         inventory = Inventory(limits=building_type.storage_limits) 
 
@@ -445,6 +434,40 @@ class World():
             tiles.append((x, y))
 
         return tiles
+
+    def get_road_distance(self, building_a: Building, building_b: Building) -> float | None:
+        """Shortest road-tile distance between two buildings' doors, or None
+        if no road connects them."""
+        entries_a = self._building_road_entry_tiles(building_a)
+        entries_b = self._building_road_entry_tiles(building_b)
+
+        if not entries_a or not entries_b:
+            return None
+
+        path_length = self.grid.find_road_path_length(entries_a, entries_b)
+        if path_length is None:
+            return None
+
+        return max(1.0, float(path_length))
+
+    def _building_road_entry_tiles(self, building: Building) -> list[tuple[int, int]]:
+        """Road tiles touching (on or adjacent to) any of the building's doors."""
+        entries = []
+
+        for door in building.doors:
+            door_x, door_y = building.x + door.x, building.y + door.y
+            candidates = [
+                (door_x + 1, door_y),
+                (door_x - 1, door_y),
+                (door_x, door_y + 1),
+                (door_x, door_y - 1),
+            ]
+
+            for cx, cy in candidates:
+                if self.grid.is_inside(cx, cy) and self.grid.get_tile(cx, cy).road_id is not None:
+                    entries.append((cx, cy))
+
+        return entries
 
     def delete_supply_link(self, link_id):
 

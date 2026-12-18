@@ -17,6 +17,7 @@ class PygameController:
         self.make_road = False
         self.road_start = None
         self.delete_item = False
+        self.edit_building_id = None
 
     def handle_event(self, event: pygame.event.Event, world, ui_state, view) -> None:
 
@@ -199,28 +200,38 @@ class PygameController:
                     self.make_supply_link = False
                     self.link_source_id = None
                     self.link_dest_id = None
+        elif self.make_building:
+            try:
+                building_id = world.add_building(
+                    self.selected_building_type_key,
+                    tile_x,
+                    tile_y,
+                )
+
+                logger.info(
+                    "Added building %s: %s at (%s, %s)",
+                    building_id,
+                    self.selected_building_type_key,
+                    tile_x,
+                    tile_y,
+                )
+
+                self.make_building = False
+
+
+            except ValueError as error:
+                logger.warning('Could not place building: %s', error)
+
+        elif self.edit_building_id is not None:
+            world.buildings[self.edit_building_id].editing=False
+            self.edit_building_id=None
         else:
-            if self.make_building:
-                try:
-                    building_id = world.add_building(
-                        self.selected_building_type_key,
-                        tile_x,
-                        tile_y,
-                    )
+            building_id = world.grid.get_building_at_tile(tile_x, tile_y)
+            if building_id is not None:
+                self.edit_building_id=building_id
+                print (self.edit_building_id)
+                world.buildings[building_id].editing=True
 
-                    logger.info(
-                        "Added building %s: %s at (%s, %s)",
-                        building_id,
-                        self.selected_building_type_key,
-                        tile_x,
-                        tile_y,
-                    )
-
-                    self.make_building = False
-
-
-                except ValueError as error:
-                    logger.warning('Could not place building: %s', error)
 
     def _handle_item_choice_click(self, pos, world, ui_state, view) -> None:
         source_id = ui_state.pending_link_source_id

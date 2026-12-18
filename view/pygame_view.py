@@ -76,7 +76,29 @@ class PygameView:
                 color = [255, 0, 0]
 
             pygame.draw.rect(screen, color, rect)
-            pygame.draw.rect(screen, (0, 0, 0), rect, 2)
+            if not building.editing:
+                pygame.draw.rect(screen, (0, 0, 0), rect, 2)
+
+            for d in building.doors:
+
+                is_horizontal = (d.x == 0 or d.x == building.x_size)
+
+                if is_horizontal:
+                    door_rect = pygame.Rect(
+                        (building.x + d.x)*self.tile_size,
+                        (building.y + d.y)*self.tile_size,
+                        (0.1)*self.tile_size,
+                        (1)*self.tile_size,
+                    )
+                else:
+                    door_rect = pygame.Rect(
+                        (building.x + d.x)*self.tile_size,
+                        (building.y + d.y)*self.tile_size,
+                        (1)*self.tile_size,
+                        (0.1)*self.tile_size,
+                    )
+
+                pygame.draw.rect(screen, (255,255,255), door_rect, 2)
 
             label = self.font.render(str(building.id), True, (255, 255, 255))
             screen.blit(label, (rect.x + 4, rect.y + 4))

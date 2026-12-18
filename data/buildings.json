@@ -4,6 +4,7 @@
       "name": "Export Hub",
       "size": [4, 4],
       "capabilities": ["export"],
+      "doors" : [[0,1], [3,0],[3, 1],[2,3]],
       "recipes": [],
       "cost" : 2000,
       "workers": 2,
@@ -24,6 +25,7 @@
       "recipes": [],
       "cost" : 200,
       "workers": 8,
+      "doors" : [[1,0]],
       "storage": {
       },
       "color" : [0, 0, 130],
@@ -32,6 +34,7 @@
     "lumber_camp": {
       "name": "Lumber Camp",
       "size": [2, 2],
+      "doors" : [[0,1]],
       "capabilities": ["production"],
       "recipes": ["harvest_wood"],
       "cost" : 100,
@@ -45,6 +48,7 @@
     "vegfarm": {
       "name": "Vegetable Farm",
       "size": [2, 2],
+      "doors" : [[0,1]],
       "capabilities": ["production"],
       "recipes": ["harvest_veg"],
       "cost" : 100,
@@ -58,6 +62,7 @@
     "sawmill": {
       "name": "Sawmill",
       "size": [2, 2],
+      "doors" : [[0,1]],
       "capabilities": ["transformation"],
       "recipes": ["wood_to_plank"],
       "cost" : 200,
@@ -73,7 +78,7 @@
       "name": "Market",
       "size": [5, 3],
       "capabilities": ["storage"],
-      "doors" : 4,
+      "doors" : [[0,2],[2, 3]],
       "cost" : 600,
       "recipes": [],
       "storage": {
@@ -85,8 +90,8 @@
     "warehouse": {
       "name": "Warehouse",
       "size": [3, 3],
+      "doors" : [[0,1], [1,0], [2,1], [1,2]],
       "capabilities": ["storage"],
-      "doors" : 4,
       "cost" : 400,
       "recipes": [],
       "storage": {
@@ -101,10 +106,10 @@
     "disposal": {
       "name": "Trash Disposal",
       "size": [3, 3],
+      "doors" : [[1,1]],
       "capabilities": ["disposal"],
       "workers": 1,
       "cost" : 400,
-      "doors" : 4,
       "recipes": ["disposal"],
       "storage": {
         "trash": 10

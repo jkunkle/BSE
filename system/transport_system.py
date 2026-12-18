@@ -1,5 +1,4 @@
 import logging
-from math import sqrt
 
 from model.transport_job import TransportJob, TransportJobState
 from model.worker import WorkerState, NeedType
@@ -154,8 +153,7 @@ class TransportSystem:
         origin = world.buildings[worker.located_building_id]
         destination = market
 
-        self.create_empty_transport_job(world, worker, origin, destination)
-        return True
+        return self.create_empty_transport_job(world, worker, origin, destination)
 
 
     def _try_create_job_for_supply_link(self, world, supply_link) -> None:
@@ -187,12 +185,19 @@ class TransportSystem:
 
         if chosen_worker is None:
             return
-        
+
+        duration = self._calculate_transport_duration(world, source, target)
+        if duration is None:
+            logger.warning(
+                "No road connects building %s to building %s -- supply link blocked",
+                source.id,
+                target.id,
+            )
+            return
+
         # Important: reserve by removing from source immediately.
         # This prevents the same item being assigned to many jobs.
         source.inventory.remove(item_key, amount)
-
-        duration = self._calculate_transport_duration(world, source, target)
 
         job_id = world.get_next_transport_job_id()
 
@@ -228,9 +233,17 @@ class TransportSystem:
              
         )
 
-    def create_empty_transport_job(self, world, worker, origin, destination):
+    def create_empty_transport_job(self, world, worker, origin, destination) -> bool:
 
         duration = self._calculate_transport_duration(world, origin, destination)
+        if duration is None:
+            logger.warning(
+                "No road connects building %s to building %s -- worker %s can't travel",
+                origin.id,
+                destination.id,
+                worker.id,
+            )
+            return False
 
         job_id = world.get_next_transport_job_id()
 
@@ -261,6 +274,8 @@ class TransportSystem:
             destination.id,
             job.finish_time,
         )
+
+        return True
 
     def _complete_job(self, world, job_id: int) -> None:
         job = world.transport_jobs[job_id]
@@ -327,11 +342,9 @@ class TransportSystem:
         # For now, remove completed jobs from active world state.
         del world.transport_jobs[job_id]
 
-    def _calculate_transport_duration(self, world, source, target) -> float:
-        distance = self._distance_between_buildings(source, target)
-        return distance / self.transport_speed_tiles_per_second
+    def _calculate_transport_duration(self, world, source, target) -> float | None:
+        distance = world.get_road_distance(source, target)
+        if distance is None:
+            return None
 
-    def _distance_between_buildings(self, source, target) -> float:
-        dx = target.x - source.x
-        dy = target.y - source.y
-        return max(1.0, sqrt(dx * dx + dy * dy))
+        return distance / self.transport_speed_tiles_per_second
