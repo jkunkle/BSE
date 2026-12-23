@@ -12,6 +12,15 @@ class UITab(Enum):
     CONTRACTS = "contracts"
 
 @dataclass
+class GhostBuilding:
+    """Preview of the building about to be placed, at the mouse position."""
+    building_type_key: str
+    x: int
+    y: int
+    rotation: int
+    can_place: bool
+
+@dataclass
 class UIState:
     info_tab_options: list[InfoTab] = field(default_factory=lambda: [
         UITab.OVERVIEW,
@@ -24,6 +33,8 @@ class UIState:
 
     info_tab_idx: int = 0
     selected_contract_id: int | None = None
+
+    ghost_building: GhostBuilding | None = None
 
     pending_link_source_id: int | None = None
     pending_link_dest_id: int | None = None

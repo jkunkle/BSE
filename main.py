@@ -86,6 +86,7 @@ def main() -> None:
         if steps_this_frame == max_steps_per_frame:
             accumulator = 0.0
 
+        controller.update_ghost_building(pygame.mouse.get_pos(), world, ui_state)
         view.draw(screen, world, ui_state)
 
         pygame.display.flip()

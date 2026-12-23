@@ -20,6 +20,20 @@ class BuildingTypeDefinition:
     color : List[int]
     key_code : str
 
+    def rotated_size(self, rotation: int) -> tuple[int, int]:
+        """(x_size, y_size) after `rotation` clockwise quarter turns."""
+        if rotation % 2 == 1:
+            return self.y_size, self.x_size
+        return self.x_size, self.y_size
+
+    def rotated_doors(self, rotation: int) -> list[tuple[int, int]]:
+        """Door tiles after `rotation` clockwise quarter turns."""
+        doors = [(x, y) for x, y in self.doors]
+        for turn in range(rotation % 4):
+            height = self.rotated_size(turn)[1]
+            doors = [(height - 1 - y, x) for x, y in doors]
+        return doors
+
 @dataclass
 class Door:
     x: int
@@ -46,7 +60,7 @@ class Building:
     production_start_time : float | None = None
     production_end_time : float | None = None
 
-    rotation : int = 0 #0 = 0, 1 = 90, 2 = 180, 3 = 270, 
+    rotation : int = 0 # clockwise: 0 = 0, 1 = 90, 2 = 180, 3 = 270
     editing : bool = False
 
 

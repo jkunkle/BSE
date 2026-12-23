@@ -32,6 +32,7 @@ class PygameView:
         self._draw_roads(screen, world)
         self._draw_buildings(screen, world)
         self._draw_transport_jobs(screen, world)
+        self._draw_ghost_building(screen, world, ui_state)
         self._draw_info_panel(screen, world, ui_state)
         self._draw_item_choice_popup(screen, ui_state)
 
@@ -64,54 +65,86 @@ class PygameView:
         for building in world.buildings.values():
             building_type = world.config.building_types[building.building_type_key]
 
-            rect = pygame.Rect(
+            rect = self._draw_building_shape(
+                screen,
+                building_type,
                 building.x * self.tile_size,
                 building.y * self.tile_size,
-                building_type.x_size * self.tile_size,
-                building_type.y_size * self.tile_size,
+                building.rotation,
+                color=building_type.color or [255, 0, 0],
+                outline_color=None if building.editing else (0, 0, 0),
             )
-
-            color = world.config.building_types[building.building_type_key].color
-            if not color:
-                color = [255, 0, 0]
-
-            pygame.draw.rect(screen, color, rect)
-            if not building.editing:
-                pygame.draw.rect(screen, (0, 0, 0), rect, 2)
-
-            for door in building.doors:
-                door_rect = self._get_door_rect(building, door)
-                pygame.draw.rect(screen, (255, 255, 255), door_rect)
 
             label = self.font.render(str(building.id), True, (255, 255, 255))
             screen.blit(label, (rect.x + 4, rect.y + 4))
 
-    def _get_door_rect(self, building, door) -> pygame.Rect:
-        """Thin strip along the outer wall of the door's tile.
+    def _draw_ghost_building(self, screen, world, ui_state) -> None:
+        """Translucent preview of the building about to be placed."""
+        ghost = ui_state.ghost_building
+        if ghost is None:
+            return
 
-        door.x / door.y are a tile inside the building, so the last column is
-        x_size - 1 and the last row is y_size - 1. A corner tile touches two
-        walls; the left or right wall wins.
+        building_type = world.config.building_types[ghost.building_type_key]
+        x_size, y_size = building_type.rotated_size(ghost.rotation)
+
+        surface = pygame.Surface((x_size * self.tile_size, y_size * self.tile_size))
+        self._draw_building_shape(
+            surface,
+            building_type,
+            0,
+            0,
+            ghost.rotation,
+            color=(building_type.color or [255, 0, 0]) if ghost.can_place else (200, 0, 0),
+            outline_color=(0, 0, 0),
+        )
+        surface.set_alpha(150)
+        screen.blit(surface, (ghost.x * self.tile_size, ghost.y * self.tile_size))
+
+    def _draw_building_shape(
+        self, surface, building_type, left: int, top: int, rotation: int, color, outline_color
+    ) -> pygame.Rect:
+        x_size, y_size = building_type.rotated_size(rotation)
+        rect = pygame.Rect(
+            left, top, x_size * self.tile_size, y_size * self.tile_size
+        )
+
+        pygame.draw.rect(surface, color, rect)
+        if outline_color is not None:
+            pygame.draw.rect(surface, outline_color, rect, 2)
+
+        for door_x, door_y in building_type.doors:
+            door_rect = self._get_door_rect(building_type, door_x, door_y, rotation)
+            pygame.draw.rect(surface, (255, 255, 255), door_rect.move(left, top))
+
+        return rect
+
+    def _get_door_rect(self, building_type, door_x: int, door_y: int, rotation: int) -> pygame.Rect:
+        """Thin strip along the outer wall of the door's tile, relative to the
+        building's top left corner.
+
+        door_x / door_y are a tile inside the unrotated building, so the last
+        column is x_size - 1 and the last row is y_size - 1. A corner tile
+        touches two walls; the left or right wall wins. The strip is then turned
+        with the building, so a door stays on the same wall as it rotates.
         """
         size = self.tile_size
         thickness = max(2, size // 10)
-        rect = pygame.Rect(
-            (building.x + door.x) * size,
-            (building.y + door.y) * size,
-            size,
-            size,
-        )
+        rect = pygame.Rect(door_x * size, door_y * size, size, size)
 
-        if door.x == 0:                         # left wall
+        if door_x == 0:                             # left wall
             rect.width = thickness
-        elif door.x == building.x_size - 1:     # right wall
+        elif door_x == building_type.x_size - 1:    # right wall
             rect.left = rect.right - thickness
             rect.width = thickness
-        elif door.y == 0:                       # top wall
+        elif door_y == 0:                           # top wall
             rect.height = thickness
-        else:                                   # bottom wall
+        else:                                       # bottom wall
             rect.top = rect.bottom - thickness
             rect.height = thickness
+
+        for turn in range(rotation % 4):
+            height = building_type.rotated_size(turn)[1] * size
+            rect = pygame.Rect(height - rect.bottom, rect.left, rect.height, rect.width)
 
         return rect
 
@@ -253,6 +286,8 @@ class PygameView:
             entries.append(f'{key_code} : {name}')
 
         entries.append("Left click = place")
+        entries.append("r = rotate while placing")
+        entries.append("esc = cancel placing")
 
         return entries
 

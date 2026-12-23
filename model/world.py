@@ -245,20 +245,23 @@ class World():
 
         return self._next_road_id - 1
 
-    def add_building(self, building_type_key: str, x: int, y: int):
+    def get_building_cost(self, building_type_key: str) -> float:
+        # The first export hub is free.
+        if building_type_key == 'export' and self.get_export_hub() is None:
+            return 0
 
-        if building_type_key not in self.config.building_types:
-            raise ValueError(f"Unknown building type: {building_type_key}")
-    
+        return self.config.building_types[building_type_key].cost
+
+    def get_placement_error(
+        self, building_type_key: str, x: int, y: int, rotation: int = 0
+    ) -> Error | None:
+        """Why the building cannot be placed here, or None if it can."""
         building_type = self.config.building_types[building_type_key]
-    
-        if not self.grid.is_area_free_for_building(
-            x=x,
-            y=y,
-            x_size=building_type.x_size,
-            y_size=building_type.y_size,
-        ):
+        x_size, y_size = building_type.rotated_size(rotation)
+
+        if not self.grid.is_area_free_for_building(x, y, x_size, y_size):
             return Error(PlacementError.AREA_OCCUPIED, 'Area occupied')
+
         if 'housing' not in building_type.capabilities:
             n_available = self.get_n_idle_workers()
             if building_type.workers > n_available:
@@ -268,31 +271,36 @@ class World():
                     f'but only {n_available} available'
                 )
 
-        building_id = self.get_next_building_id()
-
-        doors = []
-
-        for d in building_type.doors:
-            doors.append(Door(d[0],d[1],'both'))
-
-        inventory = Inventory(limits=building_type.storage_limits) 
-
-        cost = self.config.building_types[building_type_key].cost
-        if building_type_key == 'export':
-            already_exists = False
-            for b in self.buildings.values():
-                if b.building_type_key == 'export':
-                    already_exists = True
-                    break
-
-            if not already_exists:
-                cost = 0
-        
+        cost = self.get_building_cost(building_type_key)
         if cost > self.money:
             return Error(
                 PlacementError.LACKING_FUNDING,
                 f'Building cost {cost}, exceeds available funds!'
             )
+
+        return None
+
+    def add_building(self, building_type_key: str, x: int, y: int, rotation: int = 0):
+
+        if building_type_key not in self.config.building_types:
+            raise ValueError(f"Unknown building type: {building_type_key}")
+
+        error = self.get_placement_error(building_type_key, x, y, rotation)
+        if error is not None:
+            return error
+
+        building_type = self.config.building_types[building_type_key]
+        x_size, y_size = building_type.rotated_size(rotation)
+        cost = self.get_building_cost(building_type_key)
+
+        building_id = self.get_next_building_id()
+
+        doors = [
+            Door(door_x, door_y, 'both')
+            for door_x, door_y in building_type.rotated_doors(rotation)
+        ]
+
+        inventory = Inventory(limits=building_type.storage_limits)
 
         self.money -= cost
 
@@ -322,8 +330,9 @@ class World():
             building_type_key=building_type_key,
             x=x,
             y=y,
-            x_size=building_type.x_size,
-            y_size=building_type.y_size,
+            x_size=x_size,
+            y_size=y_size,
+            rotation=rotation % 4,
             doors = doors,
             worker_ids = worker_ids,
             inventory = inventory,
@@ -339,8 +348,8 @@ class World():
         self.grid.mark_occupied_building(
             x=x,
             y=y,
-            x_size=building_type.x_size,
-            y_size=building_type.y_size,
+            x_size=x_size,
+            y_size=y_size,
             building_id=building_id,
         )
     

@@ -1,7 +1,8 @@
 import logging
 
 import pygame
-from model.ui_state import UITab
+from model.ui_state import GhostBuilding, UITab
+from utils.error import Error
 
 logger = logging.getLogger(__name__)
 
@@ -11,6 +12,7 @@ class PygameController:
         self.tile_size = tile_size
         self.selected_building_type_key = "lumber_camp"
         self.make_building = False
+        self.building_rotation = 0
         self.make_supply_link = False
         self.link_source_id = None
         self.link_dest_id = None
@@ -36,6 +38,36 @@ class PygameController:
         elif event.type == pygame.MOUSEBUTTONDOWN:
             self._handle_mouse_button(event, world, ui_state, view)
 
+    def update_ghost_building(self, mouse_pos, world, ui_state) -> None:
+        """Point the placement preview at the tile under the mouse."""
+        ui_state.ghost_building = None
+
+        # The other modes take the click before building placement does.
+        if (
+            not self.make_building
+            or self.delete_item
+            or self.make_road
+            or self.make_supply_link
+            or ui_state.choosing_link_item
+        ):
+            return
+
+        tile_x = mouse_pos[0] // self.tile_size
+        tile_y = mouse_pos[1] // self.tile_size
+        if not world.grid.is_inside(tile_x, tile_y):
+            return
+
+        error = world.get_placement_error(
+            self.selected_building_type_key, tile_x, tile_y, self.building_rotation
+        )
+        ui_state.ghost_building = GhostBuilding(
+            building_type_key=self.selected_building_type_key,
+            x=tile_x,
+            y=tile_y,
+            rotation=self.building_rotation,
+            can_place=error is None,
+        )
+
     def _handle_keydown(self, event: pygame.event.Event, world, ui_state, view) -> None:
 
         building_types = world.config.building_types.values()
@@ -53,6 +85,11 @@ class PygameController:
                 ui_state.deselect_contract_id()
         elif event.key == pygame.K_d:
             self.delete_item = True
+        elif event.key == pygame.K_r:
+            if self.make_building:
+                self.building_rotation = (self.building_rotation + 1) % 4
+        elif event.key == pygame.K_ESCAPE:
+            self.make_building = False
         elif event.key == pygame.K_PLUS or event.key == pygame.K_KP_PLUS or event.key == pygame.K_EQUALS:
             world.increase_speed()
         elif event.key == pygame.K_MINUS:
@@ -202,15 +239,21 @@ class PygameController:
                     self.link_dest_id = None
         elif self.make_building:
             try:
-                building_id = world.add_building(
+                result = world.add_building(
                     self.selected_building_type_key,
                     tile_x,
                     tile_y,
+                    self.building_rotation,
                 )
+
+                if isinstance(result, Error):
+                    logger.warning('Could not place building: %s', result)
+                    # Stay in placement mode so another spot can be tried.
+                    return
 
                 logger.info(
                     "Added building %s: %s at (%s, %s)",
-                    building_id,
+                    result,
                     self.selected_building_type_key,
                     tile_x,
                     tile_y,
