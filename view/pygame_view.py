@@ -79,29 +79,41 @@ class PygameView:
             if not building.editing:
                 pygame.draw.rect(screen, (0, 0, 0), rect, 2)
 
-            for d in building.doors:
-
-                is_horizontal = (d.x == 0 or d.x == building.x_size)
-
-                if is_horizontal:
-                    door_rect = pygame.Rect(
-                        (building.x + d.x)*self.tile_size,
-                        (building.y + d.y)*self.tile_size,
-                        (0.1)*self.tile_size,
-                        (1)*self.tile_size,
-                    )
-                else:
-                    door_rect = pygame.Rect(
-                        (building.x + d.x)*self.tile_size,
-                        (building.y + d.y)*self.tile_size,
-                        (1)*self.tile_size,
-                        (0.1)*self.tile_size,
-                    )
-
-                pygame.draw.rect(screen, (255,255,255), door_rect, 2)
+            for door in building.doors:
+                door_rect = self._get_door_rect(building, door)
+                pygame.draw.rect(screen, (255, 255, 255), door_rect)
 
             label = self.font.render(str(building.id), True, (255, 255, 255))
             screen.blit(label, (rect.x + 4, rect.y + 4))
+
+    def _get_door_rect(self, building, door) -> pygame.Rect:
+        """Thin strip along the outer wall of the door's tile.
+
+        door.x / door.y are a tile inside the building, so the last column is
+        x_size - 1 and the last row is y_size - 1. A corner tile touches two
+        walls; the left or right wall wins.
+        """
+        size = self.tile_size
+        thickness = max(2, size // 10)
+        rect = pygame.Rect(
+            (building.x + door.x) * size,
+            (building.y + door.y) * size,
+            size,
+            size,
+        )
+
+        if door.x == 0:                         # left wall
+            rect.width = thickness
+        elif door.x == building.x_size - 1:     # right wall
+            rect.left = rect.right - thickness
+            rect.width = thickness
+        elif door.y == 0:                       # top wall
+            rect.height = thickness
+        else:                                   # bottom wall
+            rect.top = rect.bottom - thickness
+            rect.height = thickness
+
+        return rect
 
     def _draw_transport_jobs(self, screen, world) -> None:
         for job in world.transport_jobs.values():

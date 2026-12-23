@@ -142,7 +142,7 @@ def load_building_types(path: Path) -> dict[str, BuildingTypeDefinition]:
             x_size=int(size[0]),
             y_size=int(size[1]),
             capabilities=frozenset(building_data.get('capabilities', [])),
-            doors = building_data.get('doors', None),
+            doors = building_data.get('doors', []),
             cost = building_data['cost'],
             workers=building_data.get('workers', 0),
             recipe_keys=tuple(building_data.get('recipes', [])),
@@ -195,6 +195,21 @@ def validate_building_types(
             raise ValueError(
                 f'Building type {building_type_id} must have positive x_size and y_size'
             )
+
+        for door_x, door_y in building_type.doors:
+            inside = (
+                0 <= door_x < building_type.x_size
+                and 0 <= door_y < building_type.y_size
+            )
+            on_wall = (
+                door_x in (0, building_type.x_size - 1)
+                or door_y in (0, building_type.y_size - 1)
+            )
+            if not (inside and on_wall):
+                raise ValueError(
+                    f'Building type {building_type_id} door [{door_x}, {door_y}] '
+                    f'must be on an outer tile of the building'
+                )
 
         for recipe_key in building_type.recipe_keys:
             if recipe_key not in recipes:
