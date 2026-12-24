@@ -36,6 +36,10 @@ class ProductionSystem:
             self._try_start_production(world, building_id, recipe)
 
     def _workers_present(self, world, building) -> bool:
+        required = world.config.building_types[building.building_type_key].workers
+        if len(building.worker_ids) < required:
+            return False
+
         return all(
             world.workers[worker_id].located_building_id == building.id
             for worker_id in building.worker_ids

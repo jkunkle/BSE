@@ -139,6 +139,8 @@ class World():
         self.time += dt
         self.day_time += dt
 
+        self._fill_vacancies()
+
         for w in self.workers.values():
             wtypekey = w.type_key
 
@@ -376,10 +378,11 @@ class World():
         for worker in self.workers.values():
             if worker.assigned_building_id == building_id:
                 self.free_worker(worker.id)
-            # Residents of deleted housing keep their jobs, but have nowhere
-            # to rest.
-            if worker.home_building_id == building_id:
-                worker.home_building_id = None
+
+        resident_ids = {
+            worker.id for worker in self.workers.values()
+            if worker.home_building_id == building_id
+        }
 
         self.grid.clear_building(
             building.x, building.y, building.x_size, building.y_size
@@ -387,8 +390,15 @@ class World():
         del self.buildings[building_id]
 
         for job_id, job in list(self.transport_jobs.items()):
-            if building_id in (job.source_building_id, job.target_building_id):
+            if (
+                building_id in (job.source_building_id, job.target_building_id)
+                or job.worker_id in resident_ids
+            ):
                 self._cancel_transport_job(job_id)
+
+        # Residents leave for good when their housing is deleted.
+        for wid in resident_ids:
+            self._remove_worker(wid)
 
         for worker in self.workers.values():
             if worker.located_building_id == building_id:
@@ -411,9 +421,40 @@ class World():
             source.inventory.add(job.item_key, job.amount)
         self._relocate_worker(worker, source.id)
 
-    def _relocate_worker(self, worker: Worker, building_id: int | None) -> None:
-        """Put a worker straight into a building. None means they are nowhere,
-        which only happens to workers without a home."""
+    def _remove_worker(self, wid: int) -> None:
+        for employer in (*self.buildings.values(), *self.supply_links.values()):
+            if wid in employer.worker_ids:
+                employer.worker_ids.remove(wid)
+
+        del self.workers[wid]
+
+    def _fill_vacancies(self) -> None:
+        """Give idle workers the jobs of workers who left."""
+        for building in self.buildings.values():
+            building_type = self.config.building_types[building.building_type_key]
+            if 'housing' not in building_type.capabilities:
+                self._hire_idle_workers(building, building_type.workers, building.id)
+
+        for link in self.supply_links.values():
+            self._hire_idle_workers(
+                link, link.required_workers, link.source_building_id, link.id
+            )
+
+    def _hire_idle_workers(
+        self, employer, n_required: int, building_id: int, supply_id: int | None = None
+    ) -> None:
+        while len(employer.worker_ids) < n_required:
+            wid = self.get_next_idle_worker_id()
+            if wid is None:
+                return
+
+            employer.worker_ids.append(wid)
+            self.workers[wid].assigned_building_id = building_id
+            self.workers[wid].assigned_supply_id = supply_id
+            self.workers[wid].state = WorkerState.ASSIGNED
+
+    def _relocate_worker(self, worker: Worker, building_id: int) -> None:
+        """Put a worker straight into a building, without walking there."""
         worker.located_building_id = building_id
         worker.assigned_job_id = None
         if worker.assigned_building_id is None:
@@ -577,6 +618,7 @@ class World():
             item_key=item_key,
             amount_per_job=amount_per_job,
             worker_ids = worker_ids,
+            required_workers=required_workers,
         )
 
         return supply_link_id

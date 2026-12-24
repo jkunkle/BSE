@@ -14,4 +14,5 @@ class SupplyLink:
     worker_ids: List[int]
     item_key: str
     amount_per_job: int = 1
+    required_workers: int = 1
 
