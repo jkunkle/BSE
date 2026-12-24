@@ -80,6 +80,7 @@
       "capabilities": ["storage"],
       "doors" : [[0,1], [2,0], [4,1], [2,2]],
       "cost" : 600,
+      "workers": 1,
       "recipes": [],
       "storage": {
         "vegetables": 20
