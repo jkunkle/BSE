@@ -101,6 +101,10 @@ class Grid:
         for _, _, tile in self.iter_area(x, y, x_size, y_size):
             tile.building_id = building_id
 
+    def clear_building(self, x: int, y: int, x_size: int, y_size: int) -> None:
+        for _, _, tile in self.iter_area(x, y, x_size, y_size):
+            tile.building_id = None
+
     def road_neighbors(self, x: int, y: int) -> Iterator[tuple[int, int]]:
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nx, ny = x + dx, y + dy

@@ -159,7 +159,12 @@ class PygameController:
         if self.delete_item:
             tile = world.grid.get_tile(tile_x, tile_y)
             if tile.building_id is not None:
-                world.delete_building(tile.building_id)
+                building_id = tile.building_id
+                world.delete_building(building_id)
+                if self.edit_building_id == building_id:
+                    self.edit_building_id = None
+                if self.link_source_id == building_id:
+                    self.link_source_id = None
             elif tile.road_id is not None:
                 world.delete_road(tile.road_id)
             self.delete_item = False

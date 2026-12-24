@@ -362,18 +362,6 @@ class World():
 
         building = self.buildings[building_id]
 
-        jobs_to_remove = []
-        for jid, job in self.transport_jobs:
-            if (
-                job.source_building_id == building_id 
-                or job.target_building_id == building_id
-            ):
-                jobs_to_remove.append(jid)
-
-        for jid in jobs_to_remove:
-            del self.transport_jobs[jid]
-            
-
         link_ids_to_remove = []
         for link_id, supply_link in self.supply_links.items():
             if (
@@ -385,10 +373,53 @@ class World():
         for link_id in link_ids_to_remove:
             self.delete_supply_link(link_id)
 
-        for wid in building.worker_ids:
-            self.free_worker(wid)
+        for worker in self.workers.values():
+            if worker.assigned_building_id == building_id:
+                self.free_worker(worker.id)
+            # Residents of deleted housing keep their jobs, but have nowhere
+            # to rest.
+            if worker.home_building_id == building_id:
+                worker.home_building_id = None
 
+        self.grid.clear_building(
+            building.x, building.y, building.x_size, building.y_size
+        )
         del self.buildings[building_id]
+
+        for job_id, job in list(self.transport_jobs.items()):
+            if building_id in (job.source_building_id, job.target_building_id):
+                self._cancel_transport_job(job_id)
+
+        for worker in self.workers.values():
+            if worker.located_building_id == building_id:
+                self._relocate_worker(worker, worker.home_building_id)
+
+        self.changed_grid = True
+
+    def _cancel_transport_job(self, job_id: int) -> None:
+        """Drop a job that lost one of its buildings. The worker turns back to
+        the source with the goods, or goes home if the source is gone."""
+        job = self.transport_jobs.pop(job_id)
+        worker = self.workers[job.worker_id]
+        source = self.buildings.get(job.source_building_id)
+
+        if source is None:
+            self._relocate_worker(worker, worker.home_building_id)
+            return
+
+        if job.amount > 0 and source.inventory.can_add(job.item_key, job.amount):
+            source.inventory.add(job.item_key, job.amount)
+        self._relocate_worker(worker, source.id)
+
+    def _relocate_worker(self, worker: Worker, building_id: int | None) -> None:
+        """Put a worker straight into a building. None means they are nowhere,
+        which only happens to workers without a home."""
+        worker.located_building_id = building_id
+        worker.assigned_job_id = None
+        if worker.assigned_building_id is None:
+            worker.state = WorkerState.IDLE
+        else:
+            worker.state = WorkerState.ASSIGNED
 
     def add_road(self, x1: int, y1: int, x2: int, y2: int) -> int:
         self.grid.require_inside(x1, y1)
@@ -491,8 +522,11 @@ class World():
 
         self.workers[wid].assigned_building_id = None
         self.workers[wid].assigned_supply_id = None
-        self.workers[wid].assigned_job_id = None
-        self.workers[wid].state = WorkerState.IDLE
+
+        # A worker on the road finishes the trip first, and turns idle on arrival.
+        if self.workers[wid].state != WorkerState.MOVING:
+            self.workers[wid].assigned_job_id = None
+            self.workers[wid].state = WorkerState.IDLE
 
     def add_supply_link(
         self,

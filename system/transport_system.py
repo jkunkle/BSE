@@ -45,7 +45,11 @@ class TransportSystem:
                 went_to_market = False
                 if worker.needs[NeedType.FOOD] < 0.5:
                     went_to_market = self._try_create_market_job(world, worker)
-                if not went_to_market and worker.located_building_id != worker.home_building_id:
+                if (
+                    not went_to_market
+                    and worker.home_building_id is not None
+                    and worker.located_building_id != worker.home_building_id
+                ):
                     self._try_create_return_home_job(world, worker)
                 continue
 
@@ -61,12 +65,14 @@ class TransportSystem:
                 # Already at an empty market -- standing here won't feed
                 # anyone. Fall through so the worker can still be useful
                 # (and, if they're the one restocking it, actually able to).
-            if worker.needs[NeedType.SLEEP] < 0.5:
-                self._try_create_return_home_job(world, worker)
-                continue
-            if worker.needs[NeedType.RECREATION] < 0.5:
-                self._try_create_return_home_job(world, worker)
-                continue
+            # Workers whose housing was deleted have nowhere to rest.
+            if worker.home_building_id is not None:
+                if worker.needs[NeedType.SLEEP] < 0.5:
+                    self._try_create_return_home_job(world, worker)
+                    continue
+                if worker.needs[NeedType.RECREATION] < 0.5:
+                    self._try_create_return_home_job(world, worker)
+                    continue
 
             self._try_create_job_to_assigned_building(world, worker)
 
@@ -89,6 +95,12 @@ class TransportSystem:
             return
 
         if worker.located_building_id == worker.assigned_building_id:
+            return
+
+        if worker.located_building_id is None:
+            # Lost both home and location to deletions, so there is no
+            # building to walk from.
+            worker.located_building_id = worker.assigned_building_id
             return
 
         origin = world.buildings[worker.located_building_id]
@@ -141,7 +153,7 @@ class TransportSystem:
             logger.warning('Market not found!')
             return False
 
-        if worker.located_building_id == market.id:
+        if worker.located_building_id is None or worker.located_building_id == market.id:
             return False
 
         if not market.inventory.can_remove('vegetables', 1):
