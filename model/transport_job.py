@@ -28,6 +28,9 @@ class TransportJob:
 
     state: TransportJobState = TransportJobState.IN_TRANSIT
     
+    def uses_building(self, building_id: int) -> bool:
+        return building_id in (self.source_building_id, self.target_building_id)
+
     def progress(self, world_time: float) -> float:
         duration = self.finish_time - self.start_time
 

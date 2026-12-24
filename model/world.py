@@ -360,55 +360,36 @@ class World():
     
         return building_id
 
-    def delete_building(self, building_id):
+    def delete_building(self, building_id: int) -> None:
+        """Delete a building and everything that depends on it."""
+        building = self.buildings.pop(building_id)
+        self.grid.clear_building(
+            building.x, building.y, building.x_size, building.y_size
+        )
+        self.changed_grid = True
 
-        building = self.buildings[building_id]
+        # Residents leave first, so every worker left after this has a home.
+        for worker in list(self.workers.values()):
+            if worker.home_building_id == building_id:
+                self._remove_worker(worker)
 
-        link_ids_to_remove = []
-        for link_id, supply_link in self.supply_links.items():
-            if (
-                supply_link.source_building_id == building_id 
-                or supply_link.target_building_id == building_id
-            ):
-                link_ids_to_remove.append(link_id)
+        for link in list(self.supply_links.values()):
+            if link.uses_building(building_id):
+                self.delete_supply_link(link.id)
 
-        for link_id in link_ids_to_remove:
-            self.delete_supply_link(link_id)
+        for job in list(self.transport_jobs.values()):
+            if job.uses_building(building_id):
+                self._cancel_transport_job(job.job_id)
 
         for worker in self.workers.values():
             if worker.assigned_building_id == building_id:
                 self.free_worker(worker.id)
-
-        resident_ids = {
-            worker.id for worker in self.workers.values()
-            if worker.home_building_id == building_id
-        }
-
-        self.grid.clear_building(
-            building.x, building.y, building.x_size, building.y_size
-        )
-        del self.buildings[building_id]
-
-        for job_id, job in list(self.transport_jobs.items()):
-            if (
-                building_id in (job.source_building_id, job.target_building_id)
-                or job.worker_id in resident_ids
-            ):
-                self._cancel_transport_job(job_id)
-
-        # Residents leave for good when their housing is deleted.
-        for wid in resident_ids:
-            self._remove_worker(wid)
-
-        for worker in self.workers.values():
             if worker.located_building_id == building_id:
                 self._relocate_worker(worker, worker.home_building_id)
 
-        self.changed_grid = True
-
     def _cancel_transport_job(self, job_id: int) -> None:
-        """Drop a job that lost one of its buildings. The worker turns back to
-        the source with the goods, or goes home if the source is gone."""
+        """Stop a job partway. The worker turns back to the source with the
+        goods, or goes home if the source is gone."""
         job = self.transport_jobs.pop(job_id)
         worker = self.workers[job.worker_id]
         source = self.buildings.get(job.source_building_id)
@@ -421,12 +402,16 @@ class World():
             source.inventory.add(job.item_key, job.amount)
         self._relocate_worker(worker, source.id)
 
-    def _remove_worker(self, wid: int) -> None:
-        for employer in (*self.buildings.values(), *self.supply_links.values()):
-            if wid in employer.worker_ids:
-                employer.worker_ids.remove(wid)
+    def _remove_worker(self, worker: Worker) -> None:
+        """Take a worker out of the game, leaving their job vacant."""
+        if worker.state == WorkerState.MOVING:
+            self._cancel_transport_job(worker.assigned_job_id)
 
-        del self.workers[wid]
+        for employer in (*self.buildings.values(), *self.supply_links.values()):
+            if worker.id in employer.worker_ids:
+                employer.worker_ids.remove(worker.id)
+
+        del self.workers[worker.id]
 
     def _fill_vacancies(self) -> None:
         """Give idle workers the jobs of workers who left."""
