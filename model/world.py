@@ -1,3 +1,5 @@
+import random
+
 from utils.error import Error
 from utils.error_type import PlacementError
 
@@ -138,8 +140,6 @@ class World():
 
         self.time += dt
         self.day_time += dt
-
-        self._fill_vacancies()
 
         for w in self.workers.values():
             wtypekey = w.type_key
@@ -410,30 +410,54 @@ class World():
 
         del self.workers[worker.id]
 
-    def _fill_vacancies(self) -> None:
-        """Give idle workers the jobs of workers who left."""
+    def fill_open_positions(self) -> None:
+        """Give idle workers the positions nobody holds, in random order."""
+        positions = self._get_open_positions()
+        idle_workers = [
+            w for w in self.workers.values() if w.state == WorkerState.IDLE
+        ]
+        random.shuffle(positions)
+        random.shuffle(idle_workers)
+
+        # Many workers wait in the same place, so look up each trip only once.
+        can_reach: dict[tuple[int, int], bool] = {}
+
+        for employer, building_id, supply_id in positions:
+            for worker in idle_workers:
+                trip = (worker.located_building_id, building_id)
+                if trip not in can_reach:
+                    can_reach[trip] = self._can_reach(*trip)
+                if can_reach[trip]:
+                    employer.worker_ids.append(worker.id)
+                    worker.assigned_building_id = building_id
+                    worker.assigned_supply_id = supply_id
+                    worker.state = WorkerState.ASSIGNED
+                    idle_workers.remove(worker)
+                    break
+
+    def _get_open_positions(
+        self,
+    ) -> list[tuple[Building | SupplyLink, int, int | None]]:
+        """Each open position as (employer, building to work at, supply link id).
+        An employer that lacks several workers is listed once for each."""
+        positions = []
+
         for building in self.buildings.values():
             building_type = self.config.building_types[building.building_type_key]
             if 'housing' not in building_type.capabilities:
-                self._hire_idle_workers(building, building_type.workers, building.id)
+                n_open = building_type.workers - len(building.worker_ids)
+                positions += [(building, building.id, None)] * n_open
 
         for link in self.supply_links.values():
-            self._hire_idle_workers(
-                link, link.required_workers, link.source_building_id, link.id
-            )
+            n_open = link.required_workers - len(link.worker_ids)
+            positions += [(link, link.source_building_id, link.id)] * n_open
 
-    def _hire_idle_workers(
-        self, employer, n_required: int, building_id: int, supply_id: int | None = None
-    ) -> None:
-        while len(employer.worker_ids) < n_required:
-            wid = self.get_next_idle_worker_id()
-            if wid is None:
-                return
+        return positions
 
-            employer.worker_ids.append(wid)
-            self.workers[wid].assigned_building_id = building_id
-            self.workers[wid].assigned_supply_id = supply_id
-            self.workers[wid].state = WorkerState.ASSIGNED
+    def _can_reach(self, origin_id: int, target_id: int) -> bool:
+        return origin_id == target_id or self.get_road_path(
+            self.buildings[origin_id], self.buildings[target_id]
+        ) is not None
 
     def _relocate_worker(self, worker: Worker, building_id: int) -> None:
         """Put a worker straight into a building, without walking there."""
@@ -539,20 +563,30 @@ class World():
 
         supply_link = self.supply_links[link_id]
 
-        for wid in supply_link.worker_ids:
+        for wid in list(supply_link.worker_ids):
             self.free_worker(wid)
 
         del self.supply_links[link_id]
 
     def free_worker(self, wid):
+        """Take a worker off their job, which leaves the position open."""
+        worker = self.workers[wid]
 
-        self.workers[wid].assigned_building_id = None
-        self.workers[wid].assigned_supply_id = None
+        if worker.assigned_supply_id is not None:
+            employer = self.supply_links.get(worker.assigned_supply_id)
+        else:
+            employer = self.buildings.get(worker.assigned_building_id)
+        if employer is not None and wid in employer.worker_ids:
+            employer.worker_ids.remove(wid)
 
-        # A worker on the road finishes the trip first, and turns idle on arrival.
-        if self.workers[wid].state != WorkerState.MOVING:
-            self.workers[wid].assigned_job_id = None
-            self.workers[wid].state = WorkerState.IDLE
+        worker.assigned_building_id = None
+        worker.assigned_supply_id = None
+
+        # A worker on the road finishes the trip first, and one at home
+        # finishes resting. Both turn idle after that.
+        if worker.state == WorkerState.ASSIGNED:
+            worker.assigned_job_id = None
+            worker.state = WorkerState.IDLE
 
     def add_supply_link(
         self,

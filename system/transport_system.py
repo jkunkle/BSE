@@ -21,7 +21,9 @@ class TransportSystem:
 
     def update(self, world, dt: float) -> None:
         self.complete_finished_jobs(world)
-        self.create_jobs_for_worker_activities(world)
+        self.create_jobs_for_worker_needs(world)
+        world.fill_open_positions()
+        self.create_jobs_for_worker_commutes(world)
         self.create_jobs_from_supply_links(world)
 
     def complete_finished_jobs(self, world) -> None:
@@ -34,43 +36,50 @@ class TransportSystem:
 
             self._complete_job(world, job_id)
 
-    def create_jobs_for_worker_activities(self, world) -> None:
-
+    def create_jobs_for_worker_needs(self, world) -> None:
+        """Send hungry and tired workers off to eat and rest. That opens their
+        position, so someone else can take over."""
         for worker in world.workers.values():
             self._try_eat(world, worker)
 
             if worker.state == WorkerState.RESTING:
-                self._try_finish_resting(world, worker)
-                continue
+                self._try_finish_resting(worker)
 
-            if worker.state == WorkerState.IDLE:
-                went_to_market = False
-                if worker.needs[NeedType.FOOD] < 0.5:
-                    went_to_market = self._try_create_market_job(world, worker)
-                if not went_to_market and worker.located_building_id != worker.home_building_id:
-                    self._try_create_return_home_job(world, worker)
-                continue
-
-            if worker.state != WorkerState.ASSIGNED:
+            if worker.state not in (WorkerState.IDLE, WorkerState.ASSIGNED):
                 continue
 
             if self._is_mid_production(world, worker):
                 continue
 
-            if worker.needs[NeedType.FOOD] < 0.5:
-                if self._try_create_market_job(world, worker):
-                    continue
-                # Already at an empty market -- standing here won't feed
-                # anyone. Fall through so the worker can still be useful
-                # (and, if they're the one restocking it, actually able to).
-            if worker.needs[NeedType.SLEEP] < 0.5:
-                self._try_create_return_home_job(world, worker)
-                continue
-            if worker.needs[NeedType.RECREATION] < 0.5:
-                self._try_create_return_home_job(world, worker)
-                continue
+            if self._try_leave_for_needs(world, worker):
+                world.free_worker(worker.id)
 
-            self._try_create_job_to_assigned_building(world, worker)
+    def _try_leave_for_needs(self, world, worker) -> bool:
+        if worker.needs[NeedType.FOOD] < 0.5:
+            if self._try_create_market_job(world, worker):
+                return True
+            # Already at an empty market -- standing here won't feed
+            # anyone. Fall through so the worker can still be useful
+            # (and, if they're the one restocking it, actually able to).
+
+        if (
+            worker.needs[NeedType.SLEEP] < 0.5
+            or worker.needs[NeedType.RECREATION] < 0.5
+        ):
+            return self._try_create_return_home_job(world, worker)
+
+        return False
+
+    def create_jobs_for_worker_commutes(self, world) -> None:
+        """Send workers with a job to work, and the others home."""
+        for worker in world.workers.values():
+            if worker.state == WorkerState.ASSIGNED:
+                self._try_create_job_to_assigned_building(world, worker)
+            elif (
+                worker.state == WorkerState.IDLE
+                and worker.located_building_id != worker.home_building_id
+            ):
+                self._try_create_return_home_job(world, worker)
 
     def _is_mid_production(self, world, worker) -> bool:
         building = world.buildings.get(worker.assigned_building_id)
@@ -91,9 +100,6 @@ class TransportSystem:
         return building.production_end_time is not None
 
     def _try_create_job_to_assigned_building(self, world, worker) -> None:
-        if worker.assigned_building_id is None:
-            return
-
         if worker.located_building_id == worker.assigned_building_id:
             return
 
@@ -102,47 +108,33 @@ class TransportSystem:
         if self.create_empty_transport_job(world, worker, origin, destination):
             return
 
-        # No road to work -- wait at home rather than wherever they are now.
+        # No road to work -- leave the position to someone who can get there,
+        # and wait at home rather than wherever they are now.
+        world.free_worker(worker.id)
         if worker.located_building_id != worker.home_building_id:
             self._try_create_return_home_job(world, worker)
 
-    def _try_finish_resting(self, world, worker) -> None:
+    def _try_finish_resting(self, worker) -> None:
         if worker.needs[NeedType.SLEEP] < self.rest_need_threshold:
             return
         if worker.needs[NeedType.RECREATION] < self.rest_need_threshold:
             return
 
-        if worker.needs[NeedType.FOOD] < 0.5:
-            # Already home -- grab food before heading back to work instead
-            # of walking to work and immediately being pulled back out.
-            if self._try_create_market_job(world, worker):
-                return
-            # Market has nothing to offer right now -- don't stay parked
-            # here forever; head back to work instead.
-
-        if worker.assigned_building_id is None:
-            # No job to head back to -- an unemployed worker is already home.
-            worker.state = WorkerState.IDLE
-            return
-
-        origin = world.buildings[worker.home_building_id]
-        destination = world.buildings[worker.assigned_building_id]
-        self.create_empty_transport_job(world, worker, origin, destination)
-
+        worker.state = WorkerState.IDLE
 
     def create_jobs_from_supply_links(self, world) -> None:
         for supply_link in world.supply_links.values():
             self._try_create_job_for_supply_link(world, supply_link)
 
-    def _try_create_return_home_job(self, world, worker) -> None:
+    def _try_create_return_home_job(self, world, worker) -> bool:
         if worker.located_building_id == worker.home_building_id:
             # Already home -- no need to step out onto the road and back.
             worker.state = WorkerState.RESTING
-            return
+            return True
 
         origin = world.buildings[worker.located_building_id]
         destination = world.buildings[worker.home_building_id]
-        self.create_empty_transport_job(world, worker, origin, destination)
+        return self.create_empty_transport_job(world, worker, origin, destination)
 
     def _try_eat(self, world, worker) -> None:
         """Feed a hungry worker who is at a market that has food."""
@@ -214,7 +206,7 @@ class TransportSystem:
             return
 
         if not supply_link.worker_ids:
-            # Its worker left, and nobody has been free to take over yet.
+            # Its worker is away, and nobody has been free to take over yet.
             return
 
         
@@ -344,13 +336,13 @@ class TransportSystem:
         worker = world.workers[job.worker_id]
         worker.located_building_id = target.id
 
-        if target.id == worker.home_building_id and (
+        if worker.assigned_building_id is not None:
+            worker.state = WorkerState.ASSIGNED
+        elif target.id == worker.home_building_id and (
             worker.needs[NeedType.SLEEP] < self.rest_need_threshold
             or worker.needs[NeedType.RECREATION] < self.rest_need_threshold
         ):
             worker.state = WorkerState.RESTING
-        elif worker.assigned_building_id is not None:
-            worker.state = WorkerState.ASSIGNED
         else:
             worker.state = WorkerState.IDLE
 
