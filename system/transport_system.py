@@ -37,6 +37,8 @@ class TransportSystem:
     def create_jobs_for_worker_activities(self, world) -> None:
 
         for worker in world.workers.values():
+            self._try_eat(world, worker)
+
             if worker.state == WorkerState.RESTING:
                 self._try_finish_resting(world, worker)
                 continue
@@ -97,7 +99,12 @@ class TransportSystem:
 
         origin = world.buildings[worker.located_building_id]
         destination = world.buildings[worker.assigned_building_id]
-        self.create_empty_transport_job(world, worker, origin, destination)
+        if self.create_empty_transport_job(world, worker, origin, destination):
+            return
+
+        # No road to work -- wait at home rather than wherever they are now.
+        if worker.located_building_id != worker.home_building_id:
+            self._try_create_return_home_job(world, worker)
 
     def _try_finish_resting(self, world, worker) -> None:
         if worker.needs[NeedType.SLEEP] < self.rest_need_threshold:
@@ -136,6 +143,26 @@ class TransportSystem:
         origin = world.buildings[worker.located_building_id]
         destination = world.buildings[worker.home_building_id]
         self.create_empty_transport_job(world, worker, origin, destination)
+
+    def _try_eat(self, world, worker) -> None:
+        """Feed a hungry worker who is at a market that has food."""
+        if worker.needs[NeedType.FOOD] >= 0.5:
+            return
+
+        building = world.buildings.get(worker.located_building_id)
+        if building is None or building.building_type_key != 'market':
+            return
+
+        # FIXME -- only one type of food consumed
+        while (
+            worker.needs[NeedType.FOOD] < 0.5
+            and building.inventory.can_remove('vegetables', 1)
+        ):
+            building.inventory.remove('vegetables', 1)
+            worker.needs[NeedType.FOOD] = min(
+                1.0, worker.needs[NeedType.FOOD] + self.food_need_per_vegetable
+            )
+            world.changed_buildings.add(building.id)
 
     def _try_create_market_job(self, world, worker) -> bool:
 
@@ -176,7 +203,14 @@ class TransportSystem:
         if not source.inventory.can_remove(item_key, amount):
             return
 
-        if not target.inventory.can_add(item_key, amount):
+        # Leave room for what is already on its way, or the last couriers to
+        # arrive are stuck at a full building.
+        incoming = sum(
+            job.amount
+            for job in world.transport_jobs.values()
+            if job.target_building_id == target.id and job.item_key == item_key
+        )
+        if not target.inventory.can_add(item_key, incoming + amount):
             return
 
         if not supply_link.worker_ids:
@@ -304,23 +338,6 @@ class TransportSystem:
                 return
 
             target.inventory.add(job.item_key, job.amount)
-
-        if target.building_type_key == 'market':
-            eating_worker = world.workers[job.worker_id]
-            if eating_worker.needs[NeedType.FOOD] < 0.5:
-                #FIXME -- only one type of food consumed
-                if target.inventory.can_remove('vegetables', 1):
-                    target.inventory.remove('vegetables', 1)
-                    eating_worker.needs[NeedType.FOOD] = min(
-                        1.0, eating_worker.needs[NeedType.FOOD] + self.food_need_per_vegetable
-                    )
-                else:
-                    logger.warning(
-                        "Transport job %s arrived, but market building %s has no supply",
-                        job_id,
-                        target.id,
-                    )
-
 
         job.state = TransportJobState.COMPLETED
 
