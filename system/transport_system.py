@@ -1,6 +1,6 @@
 import logging
 
-from model.transport_job import TransportJob, TransportJobState
+from model.transport_job import TransportJob, TransportJobState, path_length
 from model.worker import WorkerState, NeedType
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,11 @@ class TransportSystem:
             self._try_create_job_for_supply_link(world, supply_link)
 
     def _try_create_return_home_job(self, world, worker) -> None:
+        if worker.located_building_id == worker.home_building_id:
+            # Already home -- no need to step out onto the road and back.
+            worker.state = WorkerState.RESTING
+            return
+
         origin = world.buildings[worker.located_building_id]
         destination = world.buildings[worker.home_building_id]
         self.create_empty_transport_job(world, worker, origin, destination)
@@ -190,8 +195,8 @@ class TransportSystem:
         if chosen_worker is None:
             return
 
-        duration = self._calculate_transport_duration(world, source, target)
-        if duration is None:
+        path = world.get_road_path(source, target)
+        if path is None:
             logger.warning(
                 "No road connects building %s to building %s -- supply link blocked",
                 source.id,
@@ -217,8 +222,8 @@ class TransportSystem:
             amount=amount,
             worker_id=chosen_worker,
             start_time=world.time,
-            finish_time=world.time + duration,
-
+            finish_time=world.time + self._calculate_transport_duration(path),
+            path=path,
         )
 
         world.transport_jobs[job_id] = job
@@ -239,8 +244,8 @@ class TransportSystem:
 
     def create_empty_transport_job(self, world, worker, origin, destination) -> bool:
 
-        duration = self._calculate_transport_duration(world, origin, destination)
-        if duration is None:
+        path = world.get_road_path(origin, destination)
+        if path is None:
             logger.warning(
                 "No road connects building %s to building %s -- worker %s can't travel",
                 origin.id,
@@ -259,8 +264,8 @@ class TransportSystem:
             amount=0,
             worker_id=worker.id,
             start_time=world.time,
-            finish_time=world.time + duration,
-
+            finish_time=world.time + self._calculate_transport_duration(path),
+            path=path,
         )
 
         world.transport_jobs[job_id] = job
@@ -346,9 +351,5 @@ class TransportSystem:
         # For now, remove completed jobs from active world state.
         del world.transport_jobs[job_id]
 
-    def _calculate_transport_duration(self, world, source, target) -> float | None:
-        distance = world.get_road_distance(source, target)
-        if distance is None:
-            return None
-
-        return distance / self.transport_speed_tiles_per_second
+    def _calculate_transport_duration(self, path) -> float:
+        return path_length(path) / self.transport_speed_tiles_per_second

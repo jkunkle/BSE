@@ -1,4 +1,5 @@
 import pygame
+from model.building import Door
 from model.ui_state import UITab
 from model.worker import NeedType, WorkerState
 
@@ -112,57 +113,36 @@ class PygameView:
         if outline_color is not None:
             pygame.draw.rect(surface, outline_color, rect, 2)
 
-        for door_x, door_y in building_type.doors:
-            door_rect = self._get_door_rect(building_type, door_x, door_y, rotation)
+        for door in Door.for_building(building_type, rotation):
+            door_rect = self._get_door_rect(door)
             pygame.draw.rect(surface, (255, 255, 255), door_rect.move(left, top))
 
         return rect
 
-    def _get_door_rect(self, building_type, door_x: int, door_y: int, rotation: int) -> pygame.Rect:
+    def _get_door_rect(self, door) -> pygame.Rect:
         """Thin strip along the outer wall of the door's tile, relative to the
-        building's top left corner.
-
-        door_x / door_y are a tile inside the unrotated building, so the last
-        column is x_size - 1 and the last row is y_size - 1. A corner tile
-        touches two walls; the left or right wall wins. The strip is then turned
-        with the building, so a door stays on the same wall as it rotates.
-        """
+        building's top left corner."""
         size = self.tile_size
         thickness = max(2, size // 10)
-        rect = pygame.Rect(door_x * size, door_y * size, size, size)
+        rect = pygame.Rect(door.x * size, door.y * size, size, size)
+        out_x, out_y = door.outward
 
-        if door_x == 0:                             # left wall
+        if out_x != 0:
+            if out_x > 0:
+                rect.left = rect.right - thickness
             rect.width = thickness
-        elif door_x == building_type.x_size - 1:    # right wall
-            rect.left = rect.right - thickness
-            rect.width = thickness
-        elif door_y == 0:                           # top wall
+        else:
+            if out_y > 0:
+                rect.top = rect.bottom - thickness
             rect.height = thickness
-        else:                                       # bottom wall
-            rect.top = rect.bottom - thickness
-            rect.height = thickness
-
-        for turn in range(rotation % 4):
-            height = building_type.rotated_size(turn)[1] * size
-            rect = pygame.Rect(height - rect.bottom, rect.left, rect.height, rect.width)
 
         return rect
 
     def _draw_transport_jobs(self, screen, world) -> None:
         for job in world.transport_jobs.values():
-            source = world.buildings[job.source_building_id]
-            target = world.buildings[job.target_building_id]
-
-            progress = job.progress(world.time)
-
-            source_x = source.x * self.tile_size + self.tile_size // 2
-            source_y = source.y * self.tile_size + self.tile_size // 2
-
-            target_x = target.x * self.tile_size + self.tile_size // 2
-            target_y = target.y * self.tile_size + self.tile_size // 2
-
-            current_x = source_x + (target_x - source_x) * progress
-            current_y = source_y + (target_y - source_y) * progress
+            tile_x, tile_y = job.position(world.time)
+            current_x = tile_x * self.tile_size
+            current_y = tile_y * self.tile_size
 
             pygame.draw.circle(
                 screen,

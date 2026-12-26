@@ -297,10 +297,7 @@ class World():
 
         building_id = self.get_next_building_id()
 
-        doors = [
-            Door(door_x, door_y, 'both')
-            for door_x, door_y in building_type.rotated_doors(rotation)
-        ]
+        doors = Door.for_building(building_type, rotation)
 
         inventory = Inventory(limits=building_type.storage_limits)
 
@@ -501,39 +498,42 @@ class World():
 
         return tiles
 
-    def get_road_distance(self, building_a: Building, building_b: Building) -> float | None:
-        """Shortest road-tile distance between two buildings' doors, or None
-        if no road connects them."""
-        entries_a = self._building_road_entry_tiles(building_a)
-        entries_b = self._building_road_entry_tiles(building_b)
+    def get_road_path(
+        self, source: Building, target: Building
+    ) -> list[tuple[float, float]] | None:
+        """Shortest way along the roads from a door of `source` to a door of
+        `target`, or None if no road connects them. The points are in tiles:
+        the door, the center of each road tile, and the other door."""
+        exits = self._doors_by_road_tile(source)
+        entrances = self._doors_by_road_tile(target)
 
-        if not entries_a or not entries_b:
+        road_tiles = self.grid.find_road_path(exits, entrances)
+        if road_tiles is None:
             return None
 
-        path_length = self.grid.find_road_path_length(entries_a, entries_b)
-        if path_length is None:
-            return None
+        return [
+            exits[road_tiles[0]],
+            *((x + 0.5, y + 0.5) for x, y in road_tiles),
+            entrances[road_tiles[-1]],
+        ]
 
-        return max(1.0, float(path_length))
-
-    def _building_road_entry_tiles(self, building: Building) -> list[tuple[int, int]]:
-        """Road tiles touching (on or adjacent to) any of the building's doors."""
-        entries = []
+    def _doors_by_road_tile(
+        self, building: Building
+    ) -> dict[tuple[int, int], tuple[float, float]]:
+        """Where each door with a road in front of it is, by that road tile."""
+        doors = {}
 
         for door in building.doors:
-            door_x, door_y = building.x + door.x, building.y + door.y
-            candidates = [
-                (door_x + 1, door_y),
-                (door_x - 1, door_y),
-                (door_x, door_y + 1),
-                (door_x, door_y - 1),
-            ]
+            road_x = building.x + door.x + door.outward[0]
+            road_y = building.y + door.y + door.outward[1]
+            if (
+                self.grid.is_inside(road_x, road_y)
+                and self.grid.get_tile(road_x, road_y).road_id is not None
+            ):
+                door_x, door_y = door.threshold
+                doors[road_x, road_y] = (building.x + door_x, building.y + door_y)
 
-            for cx, cy in candidates:
-                if self.grid.is_inside(cx, cy) and self.grid.get_tile(cx, cy).road_id is not None:
-                    entries.append((cx, cy))
-
-        return entries
+        return doors
 
     def delete_supply_link(self, link_id):
 

@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Iterator
+from typing import Iterable, Iterator
 
 
 class TerrainType(Enum):
@@ -111,35 +111,31 @@ class Grid:
             if self.is_inside(nx, ny) and self.tiles[ny][nx].road_id is not None:
                 yield nx, ny
 
-    def find_road_path_length(
+    def find_road_path(
         self,
-        start_tiles: list[tuple[int, int]],
-        goal_tiles: list[tuple[int, int]],
-    ) -> int | None:
-        """Shortest number of road-tile hops connecting any start tile to any
-        goal tile, moving only across connected road tiles. start/goal tiles
-        must themselves be road tiles. Returns None if unreachable."""
-        goal_set = set(goal_tiles)
-
-        frontier = deque()
-        visited = []
-        for tx, ty in start_tiles:
-            if self.is_inside(tx, ty) and self.tiles[ty][tx].road_id is not None:
-                if (tx, ty) not in visited:
-                    visited.append((tx, ty))
-                    frontier.append(((tx, ty), 0))
+        start_tiles: Iterable[tuple[int, int]],
+        goal_tiles: Iterable[tuple[int, int]],
+    ) -> list[tuple[int, int]] | None:
+        """Shortest run of connected road tiles from any start tile to any
+        goal tile, both included. start/goal tiles must themselves be road
+        tiles. Returns None if unreachable."""
+        goals = set(goal_tiles)
+        # Each visited tile, with the tile it was reached from.
+        visited = {tile: None for tile in start_tiles}
+        frontier = deque(visited)
 
         while frontier:
-            (x, y), dist = frontier.popleft()
-            if (x, y) in goal_set:
-                print (visited)
-                return dist
+            tile = frontier.popleft()
+            if tile in goals:
+                path = []
+                while tile is not None:
+                    path.append(tile)
+                    tile = visited[tile]
+                return path[::-1]
 
-            for nx, ny in self.road_neighbors(x, y):
-                if (nx, ny) not in visited:
-                    visited.append((nx, ny))
-                    frontier.append(((nx, ny), dist + 1))
+            for neighbor in self.road_neighbors(*tile):
+                if neighbor not in visited:
+                    visited[neighbor] = tile
+                    frontier.append(neighbor)
 
         return None
-
-
